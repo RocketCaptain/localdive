@@ -166,6 +166,10 @@ class VoiceSetup:
         return packages
 
     @property
+    def _hex(self) -> bool:
+        return self._config.get("stt", {}).get("engine") == "hex"
+
+    @property
     def _voxcpm(self) -> bool:
         return self._engine.get("engine") == "voxcpm"
 
@@ -176,7 +180,9 @@ class VoiceSetup:
         resolved = self._resolved_voice()
         keys = []
         if "listen" in parts:
-            keys += [resolved["stt"], models.DEFAULT_VAD]
+            if not self._hex:
+                keys.append(resolved["stt"])
+            keys.append(models.DEFAULT_VAD)
         if "reply" in parts and not self._voxcpm:
             keys.append(resolved["tts"])
         return keys
@@ -185,13 +191,24 @@ class VoiceSetup:
         with self._lock:
             if part not in self._parts:
                 keys = self._models([part])
-                event = {"role": part, "model": models.get(keys[0]).name if keys else "VoxCPM"}
+                name = (
+                    "Hex Parakeet"
+                    if part == "listen" and self._hex
+                    else models.get(keys[0]).name
+                    if keys
+                    else "VoxCPM"
+                )
+                event = {"role": part, "model": name}
                 on_model({**event, "phase": "loading"})
                 started = time.monotonic()
                 try:
                     self._parts[part] = load()
                 except Exception as error:
                     on_model({**event, "phase": "failed"})
+                    if part == "listen" and self._hex:
+                        raise VoiceUnavailable(
+                            "hex_unavailable", f"Hex Parakeet: {describe_error(error)}"
+                        ) from error
                     raise VoiceUnavailable(
                         "voice_broken",
                         f"{event['model']} does not load: {describe_error(error)}. Delete "
@@ -210,6 +227,12 @@ class VoiceSetup:
         from localdive.voice.vad import SpeechDetector
 
         resolved = self._resolved_voice()
+        if self._hex:
+            from localdive.voice.hex import HexSTT
+
+            recognizer = HexSTT()
+            recognizer.probe()
+            return recognizer, SpeechDetector(models.ensure_model(models.DEFAULT_VAD))
         return (
             load_stt(
                 resolved["stt"],

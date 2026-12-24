@@ -435,7 +435,12 @@ class DuplexSession:
     # What the microphone hears.
 
     def _heard(self, kind: str, value: Any) -> None:
-        if kind == "microphone":
+        if kind == "speech_error":
+            self._speech = None
+            self._notice(value, "speech_error")
+            self._publish_state()
+            self._speak_next()
+        elif kind == "microphone":
             self._microphone_lost = bool(value)
             if value:
                 self._speech = None

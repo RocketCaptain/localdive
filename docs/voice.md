@@ -44,6 +44,15 @@ When `language` is empty or `en`, localdive keeps the fast English default (`stt
 
 Profile metadata in `src/localdive/models.toml` also records the multilingual preset defaults and the exact profile tags listed in [models](models.md).
 
+### Reuse Hex (optional)
+
+With Hex running and its local API v2 enabled, set `[stt]` with
+`engine = "hex"`. LocalDive discovers Hex's authenticated loopback service
+and sends completed utterances to its existing English Parakeet model.
+No duplicate STT weights are downloaded. Silero VAD and the microphone
+package are still required. Credentials stay on the device and are reread
+when Hex restarts. Set `engine = "sherpa-onnx"` to return to built-in STT.
+
 ## Spoken replies
 
 | Registry key | Model | Size | Languages | License |

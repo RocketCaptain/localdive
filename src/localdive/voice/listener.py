@@ -12,7 +12,7 @@ import numpy as np
 
 from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_devices
 from localdive.voice.echo import EchoFilter
-from localdive.voice.stt import Utterance
+from localdive.voice.stt import STTError, Utterance
 
 BEFORE = 0.5
 """Seconds from before the first detected sound that belong to a sentence."""
@@ -211,7 +211,12 @@ class Listener:
                     self._lost = False
                     self._on_event("microphone", "")
                 for block in self._echo.clean(*item):
-                    self._sentences.feed(block)
+                    try:
+                        self._sentences.feed(block)
+                    except STTError as error:
+                        self._sentences.reset()
+                        self._on_event("speech_error", error)
+                        break
 
     def _revive(self) -> None:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""
