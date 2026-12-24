@@ -336,7 +336,10 @@ class OpenAICompatBrain:
                 f"{self.base_url}/{path}", json=payload, timeout=timeout or self._client.timeout
             )
             if response.status_code in (400, 422):
-                refused = [k for k in _OPTIONAL if k in payload and k in response.text]
+                # Compatible servers may describe request fields in prose instead of
+                # using their JSON keys (for example, "reasoning effort").
+                detail = error_text(response).lower().replace("-", "_").replace(" ", "_")
+                refused = [k for k in _OPTIONAL if k in payload and k in detail]
                 if refused:
                     self._rejected.update(refused)
                     continue

@@ -89,6 +89,30 @@ def test_openai_compat_remembers_a_refused_field() -> None:
     assert server.chats[-1]["reasoning_effort"] == "none"
 
 
+def test_openai_compat_accepts_provider_required_reasoning() -> None:
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body)
+        if "reasoning_effort" in body:
+            return httpx.Response(400, json={"error": {
+                "message": "Adaptive thinking required; reasoning effort none is not allowed"
+            }})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Ready"}}]})
+
+    brain = OpenAICompatBrain(
+        "https://example.test/v1", "model", transport=httpx.MockTransport(handler)
+    )
+    assert brain.step(USER, []).content == "Ready"
+    assert "reasoning_effort" in requests[0]
+    assert "reasoning_effort" not in requests[-1]
+    before = len(requests)
+    assert brain.step(USER, []).content == "Ready"
+    assert len(requests) == before + 1
+    assert "reasoning_effort" not in requests[-1]
+
+
 def test_openai_compat_schema_and_its_fallback() -> None:
     answer = {"content": '```json\n{"a": "b"}\n```'}
     server = FakeServer(message=answer)
