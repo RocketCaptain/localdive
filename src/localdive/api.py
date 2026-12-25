@@ -126,9 +126,7 @@ class Runtime:
                     advisor_locator = VLMLocator(advisor_brain, advisor_adapter)
                     referee = self.get_optional_brain()
                     if referee is None or not getattr(referee, "vision", False):
-                        referee = (
-                            advisor_brain if getattr(advisor_brain, "vision", False) else None
-                        )
+                        referee = advisor_brain if getattr(advisor_brain, "vision", False) else None
                     mode = str(advisor_cfg.get("mode", "fallback")).lower()
                     agree_px = float(advisor_cfg.get("agree_px", DEFAULT_AGREE_PX))
                     self._grounder = EnsembleGrounder(
@@ -449,14 +447,22 @@ def route(request: str, context: str = "") -> str:
     the decision model cannot answer.
     """
     runtime = _get_runtime()
-    can_answer = runtime.get_optional_brain() is not None
+    brain = runtime.get_optional_brain()
+    # Follow the selected planner when there is no explicit standalone intent decider.
+    # A configured decider keeps its existing behavior.
+    intent_brain = (
+        brain
+        if runtime.config.get("planner") == "llm" and not runtime.config.get("decider")
+        else None
+    )
     return runtime.stop.during(
         lambda: router.route(
             request,
             context,
-            runtime.get_decider(),
+            None if intent_brain is not None else runtime.get_decider(),
             runtime.bus,
-            can_answer=can_answer,
+            can_answer=brain is not None,
+            brain=intent_brain,
         )
     )
 

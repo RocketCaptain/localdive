@@ -377,9 +377,7 @@ class ActionThenComplete:
             value = "yes"
         else:
             criteria = questions[field].criteria
-            value = next(
-                key for key, text in criteria.items() if 'button "OK"' in text
-            )
+            value = next(key for key, text in criteria.items() if 'button "OK"' in text)
         result = FieldResult(value, {value: 1.0}, 1.0)
         return Decision({field: result}, "fake", 0.0, False)
 
@@ -696,6 +694,83 @@ def test_the_decision_model_routes_the_rest_without_reading_the_screen(
         {"request": "Make it a bit nicer", "conversation": "User: open the report"}
     ]
     assert [(data["question"], data["chosen"]) for data in decisions] == [("intent", intent)]
+
+
+class IntentBrain:
+    vision = True
+
+    def __init__(self, content: str | None, *, tool_calls: list[dict] | None = None) -> None:
+        self.reply = BrainReply(content=content, tool_calls=tool_calls or [])
+        self.messages: list[list[dict]] = []
+
+    def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+        assert tools == []
+        assert options == {"max_tokens": 512}
+        self.messages.append(messages)
+        return self.reply
+
+
+@pytest.mark.parametrize("intent", ["act", "show", "answer", "ask"])
+def test_llm_intent_uses_one_text_call_before_any_desktop_access(
+    tmp_path: Path, intent: str
+) -> None:
+    class NoScreen:
+        def capture(self, *args: Any, **kwargs: Any) -> Shot:
+            raise AssertionError("intent routing must not capture any screen")
+
+    brain = IntentBrain(f" {intent.upper()}\n")
+    decider = FixedDecider("ask")
+    runtime = task_runtime(
+        tmp_path, brain=brain, decider=decider, screen=NoScreen(), config={"planner": "llm"}
+    )
+    decisions: list[dict[str, Any]] = []
+    runtime.bus.on("decision", lambda **data: decisions.append(data))
+    assert api.route("Open Paint") == "act"
+    assert not brain.messages
+    request = "Open Paint and draw a circle"
+    assert api.route(request, context="User: use blue") == intent
+    assert len(brain.messages) == 1
+    assert json.loads(brain.messages[0][1]["content"]) == {
+        "request": request,
+        "conversation": "User: use blue",
+    }
+    assert not decider.states
+    assert runtime.get_actuator().events == []
+    assert decisions[0]["chosen"] == intent
+    assert decisions[0]["calibrated"] is False
+    assert decisions[0]["confidence"] == 0.0
+
+
+@pytest.mark.parametrize("invalid", [None, "", "act or show", '{"intent":"act"}', "execute"])
+def test_llm_intent_rejects_invalid_answers_without_acting(
+    tmp_path: Path, invalid: str | None
+) -> None:
+    runtime = task_runtime(tmp_path, brain=IntentBrain(invalid), config={"planner": "llm"})
+    with pytest.raises(ModelError, match="could not determine"):
+        api.route("Make it a bit nicer")
+    assert runtime.get_actuator().events == []
+
+
+def test_llm_intent_rejects_unexpected_tool_calls(tmp_path: Path) -> None:
+    runtime = task_runtime(
+        tmp_path,
+        brain=IntentBrain("act", tool_calls=[{"function": {"name": "click"}}]),
+        config={"planner": "llm"},
+    )
+    with pytest.raises(ModelError, match="could not determine"):
+        api.route("Make it a bit nicer")
+    assert runtime.get_actuator().events == []
+
+
+def test_llm_intent_respects_explicit_decider(tmp_path: Path) -> None:
+    brain = IntentBrain("act")
+    decider = FixedDecider("show")
+    task_runtime(
+        tmp_path, brain=brain, decider=decider, config={"planner": "llm", "decider": "chosen"}
+    )
+    assert api.route("Make it a bit nicer") == "show"
+    assert not brain.messages
+    assert len(decider.states) == 1
 
 
 def test_without_a_language_model_nothing_is_routed_to_an_answer(tmp_path: Path) -> None:
